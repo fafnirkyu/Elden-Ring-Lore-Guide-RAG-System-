@@ -1,0 +1,20 @@
+# Environments and variables
+.env
+.venv/
+venv/
+ENV/
+
+# Python caching
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local database storage & Docker volumes
+# (This prevents committing your local Postgres data and Grafana files to Git!)
+pgdata/
+kestra_data/
+grafana_data/
+
+# OS-specific files
+.DS_Store
+Thumbs.db

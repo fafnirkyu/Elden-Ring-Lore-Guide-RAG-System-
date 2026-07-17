@@ -1,0 +1,26 @@
+# Ignore local virtual environments (Docker installs its own via pip)
+.venv/
+venv/
+ENV/
+env/
+
+# Ignore local database and monitoring storage directories
+pgdata/
+kestra_data/
+grafana_data/
+
+# Ignore local caches
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Ignore Git files and local configurations
+.git/
+.gitignore
+.env
+
+# Optional: Ignore the raw data folder if you are only mounting it via compose
+# data/

@@ -1,0 +1,108 @@
+version: '3.8'
+
+services:
+  # 1. PostgreSQL Database with pgvector
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: er-postgres
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: elden_ring
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - elden-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d elden_ring"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+# 2. Kestra orchestrator for data ingestion
+  kestra:
+    image: kestra/kestra:latest-full
+    container_name: er-kestra
+    command: server local --flow-path /flows
+    ports:
+      - "8080:8080"
+    volumes:
+      - kestra_data:/app/storage
+      - ./data:/data
+      - ./kestra/flows:/flows
+    environment:
+      - DOCKER_HOST=tcp://host.docker.internal:2375
+    networks:
+      - elden-network
+    restart: unless-stopped
+    # UPDATED: Pings the standard API port 8080 which we know is open and stable!
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/api/v1/executions/namespaces || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # 3. Grafana for monitoring system metrics
+  grafana:
+    image: grafana/grafana:latest
+    container_name: er-grafana
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - grafana_data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on:
+      - postgres
+    networks:
+      - elden-network
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: er-ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - elden-network
+    restart: unless-stopped
+    entrypoint: /bin/sh -c "ollama serve & sleep 5 && ollama pull llama3.2:1b && wait"
+
+  streamlit_app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: elden_ring_gui
+    ports:
+      - "8501:8501"
+    environment:
+      - DB_HOST=postgres
+      - DB_NAME=elden_ring
+      - DB_USER=user
+      - DB_PASSWORD=password
+      - OLLAMA_HOST=er-ollama
+    networks:
+      - elden-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  elden-network:
+    driver: bridge
+
+volumes:
+  pgdata:
+  kestra_data:
+  grafana_data:
+  ollama_data:

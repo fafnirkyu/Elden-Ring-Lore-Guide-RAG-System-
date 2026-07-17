@@ -1,0 +1,17 @@
+[
+  {
+    "query": "beastclaw hammer scaling",
+    "expected_item": "Beastclaw Greathammer",
+    "expected_answer": "D scaling in Strength, D scaling in Dexterity, and D scaling in Faith."
+  },
+  {
+    "query": "Where is Mohg, the Omen located?",
+    "expected_item": "Mohg, the Omen",
+    "expected_answer": "Located in the Subterranean Shunning-Grounds beneath Leyndell, Royal Capital."
+  },
+  {
+    "query": "how to get the beastclaw greathammer",
+    "expected_item": "Beastclaw Greathammer",
+    "expected_answer": "Rewarded by Gurranq, Beast Clergyman, after turning in 7 Deathroot."
+  }
+]

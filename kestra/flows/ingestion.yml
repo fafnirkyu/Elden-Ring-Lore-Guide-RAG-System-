@@ -1,0 +1,135 @@
+id: elden-ring-ingestion
+namespace: company.team
+
+tasks:
+  - id: process_and_load_data
+    type: io.kestra.plugin.scripts.python.Script
+    taskRunner:
+      type: io.kestra.plugin.core.runner.Process
+    beforeCommands:
+      - pip install --upgrade pip
+      - pip install psycopg[binary] fastembed pandas
+    script: |
+      import os
+      import json
+      import psycopg
+      import pandas as pd
+      from fastembed import TextEmbedding
+
+      # Initialize clean DB schema with image_url and metadata support
+      conn = psycopg.connect(
+          host="postgres",
+          dbname="elden_ring",
+          user="user",
+          password="password"
+      )
+      try:
+          with conn.cursor() as cur:
+              cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+              cur.execute("""
+                  CREATE TABLE IF NOT EXISTS elden_ring_chunks (
+                      id SERIAL PRIMARY KEY,
+                      name TEXT NOT NULL,
+                      category TEXT NOT NULL,
+                      text_chunk TEXT NOT NULL,
+                      image_url TEXT,
+                      metadata TEXT,
+                      embedding vector(384)
+                  );
+              """)
+              cur.execute("TRUNCATE TABLE elden_ring_chunks;")
+          conn.commit()
+      finally:
+          conn.close()
+
+      print("Initializing lightweight FastEmbed model...")
+      model = TextEmbedding()
+
+      # Batch processing execution block to minimize database connection footprint
+      def save_records(names, categories, chunks, images, metadatas):
+          print(f"Generating embeddings for a batch of {len(chunks)} entities...")
+          embeddings_generator = model.embed(chunks)
+          embeddings = [list(emb) for emb in embeddings_generator]
+
+          conn = psycopg.connect(
+              host="postgres",
+              dbname="elden_ring",
+              user="user",
+              password="password"
+          )
+          try:
+              with conn.cursor() as cur:
+                  for n, cat, chunk, img, meta, emb in zip(names, categories, chunks, images, metadatas, embeddings):
+                      cur.execute(
+                          """
+                          INSERT INTO elden_ring_chunks (name, category, text_chunk, image_url, metadata, embedding)
+                          VALUES (%s, %s, %s, %s, %s, %s);
+                          """,
+                          (n, cat, chunk, img, json.dumps(meta), emb)
+                      )
+              conn.commit()
+          finally:
+              conn.close()
+
+      # Explicit configurations mapping every gameplay column for maximum context preservation
+      data_files = {
+          "bosses.csv": ("Boss", ["description", "region", "location", "drops", "healthPoints"]),
+          "weapons.csv": ("Weapon", ["description", "category", "weight", "attack", "defence", "scalesWith", "requiredAttributes"]),
+          "shields.csv": ("Shield", ["description", "category", "weight", "attack", "defence", "scalesWith", "requiredAttributes"]),
+          "sorceries.csv": ("Sorcery", ["description", "type", "cost", "slots", "effects", "requires"]),
+          "incantations.csv": ("Incantation", ["description", "type", "cost", "slots", "effects", "requires"]),
+          "spirits.csv": ("Spirit", ["description", "fpCost", "hpCost", "effect"]),
+          "talismans.csv": ("Talisman", ["description", "effect"]),
+          "npcs.csv": ("NPC", ["quote", "location", "role"]),
+          "armors.csv": ("Armor", ["description", "category", "dmgNegation", "resistance", "weight"]),
+          "ammos.csv": ("Ammo", ["description", "type", "attackPower", "passive"]),
+          "ashes.csv": ("Ash of War", ["description", "affinity", "skill"]),
+          "classes.csv": ("Class", ["description", "stats"]),
+          "creatures.csv": ("Creature", ["description", "location", "drops"]),
+          "items.csv": ("Item", ["description", "type", "effect", "obtainedFrom"]),
+          "locations.csv": ("Location", ["region", "description"])
+      }
+
+      for filename, (category, fields) in data_files.items():
+          # Make sure '/data' is accessible to your local Kestra runner
+          filepath = f"/data/{filename}"
+          if not os.path.exists(filepath):
+              print(f"Skipping {filename} - file not found in /data/.")
+              continue
+
+          print(f"Parsing {filename}...")
+          df = pd.read_csv(filepath)
+
+          names = []
+          categories = []
+          chunks = []
+          images = []
+          metadatas = []
+
+          for _, row in df.iterrows():
+              name = str(row.get("name", "Unknown"))
+              img_url = row.get("image")
+              img_url = str(img_url) if pd.notna(img_url) else None
+
+              details = []
+              meta_dict = {}
+              for field in fields:
+                  val = row.get(field)
+                  if pd.notna(val):
+                      val_str = str(val)
+                      details.append(f"{field.replace('_', ' ').title()}: {val_str}")
+                      meta_dict[field] = val_str
+
+              # Produce highly specific context for the embedding model to learn correlations
+              text_chunk = f"{category} Name: {name}. " + " | ".join(details)
+              
+              names.append(name)
+              categories.append(category)
+              chunks.append(text_chunk)
+              images.append(img_url)
+              metadatas.append(meta_dict)
+
+          if chunks:
+              save_records(names, categories, chunks, images, metadatas)
+
+      print("Successfully loaded all premium gameplay-oriented data into PostgreSQL!")
